@@ -36,6 +36,9 @@ macro_rules! tl_ctx {
 }
 pub mod canvas;
 mod chrome;
+pub mod ui_config;
+pub use pdfcraft_engine::batch_stamp;
+pub use ui_config::UiConfig;
 mod image_engine;
 pub use combine_grid::ThumbState as CombineThumb;
 pub use combine_ui::{Columns as CombineColumns, CombineView, Lock as CombineLock, SortKey};
@@ -580,6 +583,9 @@ pub struct PdfCraftApp {
     pub host_save: Option<HostSaveFn>,
     /// Reports unsaved work, or an open OCR review, to the embedding page (web, see [`HostDirtyFn`]).
     pub host_dirty: Option<HostDirtyFn>,
+    pub ui_config: UiConfig,
+    pub last_stamp: Option<pdfcraft_engine::batch_stamp::StampPlacementConfig>,
+    pub batch_stamp: dialogs::batch_stamp::BatchStampState,
     /// A pending "save changes?" question (closing a dirty tab or quitting).
     pub close_request: Option<CloseRequest>,
     /// The button of the "save changes?" question the keyboard has chosen; Save when it opens.

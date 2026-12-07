@@ -83,6 +83,9 @@ impl PdfCraftApp {
     /// Whether a registered command can run now. The engine judges the document (security,
     /// contents, undo history); view state it can't see is checked here.
     pub(crate) fn command_enabled(&self, spec: &CommandSpec) -> bool {
+        if !self.ui_config.is_action_enabled(spec.id) {
+            return false;
+        }
         // Undo and Redo act on the Combine files list while its tab shows.
         if self.combine_showing() && matches!(spec.needs, commands::Needs::Undo | commands::Needs::Redo) {
             return self.combine_can_undo(spec.needs == commands::Needs::Undo);
@@ -112,6 +115,9 @@ impl PdfCraftApp {
     /// Last-resort guard (app-agents.md rule 13): a command that panics is reported and the app, with its
     /// open documents, keeps running. Edits are applied to a copy, so the document is unchanged.
     pub fn execute(&mut self, id: &str) -> bool {
+        if !self.ui_config.is_action_enabled(id) {
+            return false;
+        }
         let done = match pdfcraft_engine::guard(|| self.execute_unguarded(id)) {
             Ok(done) => done,
             Err(m) => {
@@ -899,7 +905,21 @@ impl PdfCraftApp {
                 m |= Modifiers::CTRL;
             }
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, key))) {
-                self.dispatch_command(ctx, spec.id);
+                let mut parts = Vec::new();
+                if s.command {
+                    parts.push("Ctrl");
+                }
+                if s.shift {
+                    parts.push("Shift");
+                }
+                if s.mac_ctrl {
+                    parts.push("Ctrl");
+                }
+                parts.push(s.key);
+                let combo = parts.join("+");
+                if self.ui_config.is_shortcut_allowed(&combo) && self.ui_config.is_action_enabled(spec.id) {
+                    self.dispatch_command(ctx, spec.id);
+                }
             }
         }
     }

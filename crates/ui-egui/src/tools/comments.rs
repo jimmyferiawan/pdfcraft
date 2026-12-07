@@ -321,6 +321,7 @@ pub fn color32(c: Rgb) -> Color32 {
 pub struct CommentPrefs {
     /// `/T` of new comments (Acrobat: Preferences ▸ Identity, default the login name).
     pub author: String,
+    pub initials: String,
     styles: Vec<(CommentTool, Style)>,
     /// The font size of new text boxes and callouts (Make Properties Default).
     font_sizes: Vec<(CommentTool, f64)>,
@@ -336,6 +337,7 @@ impl Default for CommentPrefs {
     fn default() -> Self {
         Self {
             author: login_name(),
+            initials: String::new(),
             styles: ALL.iter().map(|t| (*t, Style::default_for(&t.sample()))).collect(),
             font_sizes: ALL.iter().filter_map(|t| t.default_font_size().map(|s| (*t, s))).collect(),
             pinned: false,

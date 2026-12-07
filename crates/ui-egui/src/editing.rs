@@ -172,6 +172,59 @@ impl PdfCraftApp {
     /// Apply an edit to the active document. Returns `true` on success; failures are shown.
     pub fn apply_edit(&mut self, edit: Edit) -> bool {
         let Some((i, id)) = self.active_ids() else { return false };
+        match &edit {
+            Edit::AddAnnotation(new) if matches!(new.shape, pdfcraft_engine::Shape::Stamp { .. }) => {
+                if let pdfcraft_engine::Shape::Stamp { rect, stamp, by } = &new.shape {
+                    let crop = self
+                        .session
+                        .get(id)
+                        .and_then(|d| d.info.pages.get(new.page))
+                        .map(|p| [f64::from(p.crop[0]), f64::from(p.crop[1]), f64::from(p.crop[2]), f64::from(p.crop[3])])
+                        .unwrap_or([0.0, 0.0, 612.0, 792.0]);
+                    let anchor = pdfcraft_engine::batch_stamp::StampAnchor::TopLeft;
+                    let (x, y, width, height) = pdfcraft_engine::batch_stamp::placement_from_rect(crop, *rect, anchor);
+                    self.last_stamp = Some(pdfcraft_engine::batch_stamp::StampPlacementConfig {
+                        page_mode: pdfcraft_engine::batch_stamp::PageMode::Specific(vec![new.page]),
+                        x,
+                        y,
+                        width,
+                        height,
+                        anchor,
+                        rotation: 0.0,
+                        opacity: new.style.opacity as f32,
+                        stamp_image_bytes: Vec::new(),
+                        stamp_text: by.clone().or_else(|| Some(stamp.label().to_string())),
+                    });
+                }
+            }
+            Edit::AddCustomStamp { page, rect, name, file, .. } => {
+                let crop = self
+                    .session
+                    .get(id)
+                    .and_then(|d| d.info.pages.get(*page))
+                    .map(|p| [f64::from(p.crop[0]), f64::from(p.crop[1]), f64::from(p.crop[2]), f64::from(p.crop[3])])
+                    .unwrap_or([0.0, 0.0, 612.0, 792.0]);
+                let anchor = pdfcraft_engine::batch_stamp::StampAnchor::TopLeft;
+                let (x, y, mut width, mut height) = pdfcraft_engine::batch_stamp::placement_from_rect(crop, *rect, anchor);
+                if rect[2] == rect[0] && rect[3] == rect[1] {
+                    width = 140.0;
+                    height = 48.0;
+                }
+                self.last_stamp = Some(pdfcraft_engine::batch_stamp::StampPlacementConfig {
+                    page_mode: pdfcraft_engine::batch_stamp::PageMode::Specific(vec![*page]),
+                    x,
+                    y,
+                    width,
+                    height,
+                    anchor,
+                    rotation: 0.0,
+                    opacity: 1.0,
+                    stamp_image_bytes: file.bytes.to_vec(),
+                    stamp_text: Some(name.clone()),
+                });
+            }
+            _ => {}
+        }
         // Taken whatever happens to this edit, so it never carries over to another.
         let across_pages = std::mem::take(&mut self.views[i].marks_across_pages).filter(|_| annotated_pages(&edit).is_some());
         let label = edit.label();

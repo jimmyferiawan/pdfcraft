@@ -327,6 +327,9 @@ impl PdfCraftApp {
             bookmark_rename: None,
             bookmark_clipboard: None,
             last_opened_url: None,
+            ui_config: Default::default(),
+            last_stamp: None,
+            batch_stamp: Default::default(),
             community_card_closed: false,
             pending_link: None,
             pending_full_screen: None,
@@ -547,6 +550,10 @@ impl eframe::App for PdfCraftApp {
         let size = ctx.input(|i| i.viewport().inner_rect).map_or(egui::Vec2::ZERO, |r| r.size());
         drag_pointer::locate_wheel(raw, known, size, || drag_pointer::in_window(ctx));
         self.prepare_raw_input(ctx, raw);
+        if self.ui_config.lock_single_file {
+            raw.hovered_files.clear();
+            raw.dropped_files.clear();
+        }
         if raw.hovered_files.is_empty() && raw.dropped_files.is_empty() {
             return;
         }
@@ -652,7 +659,12 @@ impl PdfCraftApp {
         }
         #[cfg(target_arch = "wasm32")]
         self.process_signature_images();
-        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        crate::dialogs::batch_stamp::tick(self, ctx);
+        let dropped = if self.ui_config.lock_single_file {
+            Vec::new()
+        } else {
+            ctx.input(|i| i.raw.dropped_files.clone())
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let dropped = self.drop_on_signature_pad(dropped);
         #[cfg(not(target_arch = "wasm32"))]
@@ -876,11 +888,13 @@ impl PdfCraftApp {
         if self.draws_window_frame() {
             window_controls::resize_edges(&ctx);
         }
-        chrome::tab_strip(self, ui);
+        if !self.ui_config.hide_titlebar && !self.ui_config.review_mode {
+            chrome::tab_strip(self, ui);
+        }
         // A document can hide the toolbars, the menu and the panels around it in its tab (ISO
         // 32000-2 Table 147); the tab strip stays, and F8 brings the rest back (`viewer_prefs`).
         let hidden = self.hidden_interface();
-        if !hidden.mode_bar(self.native_menu.is_some()) {
+        if !hidden.mode_bar(self.native_menu.is_some()) && !self.ui_config.hide_ribbon && !self.ui_config.review_mode {
             chrome::mode_bar(self, ui);
         }
         // Another mode or the Home tab puts the OCR Verify screen away, as Exit does; Correct

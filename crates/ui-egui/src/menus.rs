@@ -471,6 +471,9 @@ impl PdfCraftApp {
 
     /// Whether a menu item's command can run now, and its checked or selected state.
     pub fn menu_state(&self, ctx: &egui::Context, command: &CommandRef) -> ItemState {
+        if !self.ui_config.is_action_enabled(command.id.as_str()) {
+            return ItemState { enabled: false, checked: None };
+        }
         let view = self.active.and_then(|i| self.views.get(i));
         let organize = view.is_some_and(|v| v.organize);
         let has_doc = view.is_some();

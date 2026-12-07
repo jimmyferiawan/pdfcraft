@@ -204,6 +204,18 @@ pub(crate) fn palette_section(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Toke
     if widgets::pill_button(ui, tl!("Create custom stamp…"), false).on_hover_text(tl!("From a PDF page or an image")).clicked() {
         app.pick_stamp_file();
     }
+    if !app.ui_config.lock_single_file && app.ui_config.is_action_enabled("tools.batch_stamp") {
+        ui.add_space(4.0);
+        if widgets::pill_button(ui, "Batch Stamp…", false)
+            .on_hover_text("Apply the same stamp position to multiple PDFs")
+            .clicked()
+        {
+            if let Some(last) = app.last_stamp.clone() {
+                app.batch_stamp.placement = last;
+            }
+            app.dialog = Some(crate::Dialog::BatchStamp);
+        }
+    }
 }
 
 impl PdfCraftApp {
