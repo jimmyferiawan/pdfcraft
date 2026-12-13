@@ -182,13 +182,16 @@ impl eframe::App for WebShell {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let mut opened_name: Option<String> = None;
         if let Some((name, bytes)) = self.opening_now.take() {
+            opened_name = Some(name.clone());
             if let Ok(mut q) = self.app.startup_inbox.lock() {
                 q.push((name, bytes));
             }
         } else if let Some(bridge) = &self.bridge
             && let Some((name, bytes)) = bridge.take_pending_open()
         {
+            bridge.post_json("pdfcraft:opening", &serde_json::json!({ "type": "pdfcraft:opening", "name": name }));
             self.opening_now = Some((name, bytes));
             ctx.request_repaint();
         }
@@ -278,6 +281,9 @@ impl eframe::App for WebShell {
         }
         self.app.logic(ctx, frame);
         if let Some(bridge) = &self.bridge {
+            if let Some(name) = opened_name {
+                bridge.post_json("pdfcraft:opened", &serde_json::json!({ "type": "pdfcraft:opened", "name": name }));
+            }
             bridge.sync_comments(&self.app);
         }
     }

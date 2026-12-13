@@ -169,9 +169,53 @@ fn form_edit_pages(
 }
 
 impl PdfCraftApp {
+    /// Whether `(page, index)` belongs to an author other than the active reviewer.
+    fn is_foreign_annotation(&self, doc_id: pdfcraft_engine::DocId, page: usize, index: usize) -> bool {
+        let Some(doc) = self.session.get(doc_id) else { return false };
+        let Some(annot) = doc.info.annotations.iter().find(|a| a.page == page && a.index == index) else {
+            return false;
+        };
+        let active_author = self.comment_prefs.author.trim();
+        match annot.author.as_deref().map(str::trim) {
+            Some(a) if !a.is_empty() => a != active_author,
+            _ => true,
+        }
+    }
+
+    /// In `review_mode`, existing annotations by other authors are read-only (cannot be moved,
+    /// resized, reshaped, restyled, edited, or deleted), while adding new annotations/replies is allowed.
+    fn edit_blocked_by_review_mode(&self, doc_id: pdfcraft_engine::DocId, edit: &Edit) -> bool {
+        if !self.ui_config.review_mode {
+            return false;
+        }
+        match edit {
+            Edit::Batch { edits, .. } => edits.iter().any(|e| self.edit_blocked_by_review_mode(doc_id, e)),
+            Edit::DeleteAnnotation { page, index }
+            | Edit::SetAnnotationContents { page, index, .. }
+            | Edit::EraseInk { page, index, .. }
+            | Edit::LockAnnotation { page, index, .. }
+            | Edit::MoveAnnotation { page, index, .. }
+            | Edit::ReshapeAnnotation { page, index, .. }
+            | Edit::SetAnnotationPopup { page, index, .. }
+            | Edit::ResizeAnnotation { page, index, .. }
+            | Edit::StyleAnnotation { page, index, .. }
+            | Edit::FillAnnotation { page, index, .. }
+            | Edit::PartOpacity { page, index, .. }
+            | Edit::FontSizeAnnotation { page, index, .. }
+            | Edit::BorderColorAnnotation { page, index, .. }
+            | Edit::BorderShapeAnnotation { page, index, .. }
+            | Edit::SetAnnotationInfo { page, index, .. } => self.is_foreign_annotation(doc_id, *page, *index),
+            _ => false,
+        }
+    }
+
     /// Apply an edit to the active document. Returns `true` on success; failures are shown.
     pub fn apply_edit(&mut self, edit: Edit) -> bool {
         let Some((i, id)) = self.active_ids() else { return false };
+        if self.edit_blocked_by_review_mode(id, &edit) {
+            self.notify("Annotation by another author is read-only in review mode".to_string());
+            return false;
+        }
         match &edit {
             Edit::AddAnnotation(new) if matches!(new.shape, pdfcraft_engine::Shape::Stamp { .. }) => {
                 if let pdfcraft_engine::Shape::Stamp { rect, stamp, by } = &new.shape {
@@ -1870,5 +1914,42 @@ mod attention_tests {
         app.close_and_continue(&ctx, 0, CloseRequest::Quit);
         assert_eq!(app.close_request, Some(CloseRequest::Tab(c)), "the newer question stands");
         assert!(attend(&mut app, &ctx, false).is_empty(), "the user has seen it");
+    }
+
+    #[test]
+    fn review_mode_locks_foreign_annotations() {
+        let mut app = PdfCraftApp::new();
+        let bytes = app.session.create_blank(200.0, 300.0, 1).unwrap();
+        app.open_bytes("review.pdf", None, bytes.as_ref().clone()).unwrap();
+        app.active = Some(0);
+
+        let add_note = |author: &str| {
+            pdfcraft_engine::Edit::AddAnnotation(pdfcraft_engine::NewAnnotation {
+                page: 0,
+                shape: pdfcraft_engine::Shape::Note {
+                    at: [50.0, 50.0],
+                    icon: pdfcraft_engine::NoteIcon::Note,
+                },
+                style: pdfcraft_engine::Style::default(),
+                contents: "note".into(),
+                author: author.into(),
+            })
+        };
+        assert!(app.apply_edit(add_note("Mobile User")));
+        assert!(app.apply_edit(add_note("Reviewer")));
+
+        app.ui_config.review_mode = true;
+        app.comment_prefs.author = "Reviewer".into();
+
+        let doc_id = app.active_ids().unwrap().1;
+        let doc = app.session.get(doc_id).unwrap();
+        let mobile_idx = doc.info.annotations.iter().find(|a| a.author.as_deref() == Some("Mobile User")).unwrap().index;
+        let reviewer_idx = doc.info.annotations.iter().find(|a| a.author.as_deref() == Some("Reviewer")).unwrap().index;
+
+        // Foreign annotation cannot be moved or deleted
+        assert!(!app.apply_edit(pdfcraft_engine::Edit::MoveAnnotation { page: 0, index: mobile_idx, dx: 10.0, dy: 10.0 }));
+        assert!(!app.apply_edit(pdfcraft_engine::Edit::DeleteAnnotation { page: 0, index: mobile_idx }));
+        // Own annotation can still be moved
+        assert!(app.apply_edit(pdfcraft_engine::Edit::MoveAnnotation { page: 0, index: reviewer_idx, dx: 10.0, dy: 10.0 }));
     }
 }
